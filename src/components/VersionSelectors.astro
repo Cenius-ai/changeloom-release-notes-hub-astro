@@ -1,0 +1,66 @@
+---
+import type { PackageSummary } from '../lib/query';
+
+interface Props {
+  packages: PackageSummary[];
+  selectedPackage: string;
+  versions: string[];
+  from: string;
+  to: string;
+}
+
+const { packages, selectedPackage, versions, from, to } = Astro.props;
+---
+
+<form class="subbar-form" method="get" action="/upgrade">
+  <label class="subbar-label" for="package-select">Package</label>
+  <select class="select select-compact" id="package-select" name="package" data-autosubmit>
+    {
+      packages.map((pkg) => (
+        <option value={pkg.name} selected={pkg.name === selectedPackage}>
+          {pkg.name}
+        </option>
+      ))
+    }
+  </select>
+  <button class="button button-secondary button-small" type="submit">Load versions</button>
+</form>
+
+<form class="subbar-form" method="get" action="/upgrade">
+  <input type="hidden" name="package" value={selectedPackage} />
+  <label class="subbar-label" for="from-select">From</label>
+  <select class="select select-compact" id="from-select" name="from" data-autosubmit>
+    {
+      versions.map((version) => (
+        <option value={version} selected={version === from}>
+          {version}
+        </option>
+      ))
+    }
+  </select>
+  <label class="subbar-label" for="to-select">To</label>
+  <select class="select select-compact" id="to-select" name="to" data-autosubmit>
+    {
+      versions.map((version) => (
+        <option value={version} selected={version === to}>
+          {version}
+        </option>
+      ))
+    }
+  </select>
+  <button class="button button-primary button-small" type="submit">Show guide</button>
+</form>
+
+<script>
+  // Progressive enhancement only: every selector also works with its submit button.
+  const autoSubmit = (select: HTMLSelectElement) => {
+    const form = select.form;
+    if (!form) return;
+    if (typeof form.requestSubmit === 'function') form.requestSubmit();
+    else form.submit();
+  };
+
+  document.querySelectorAll<HTMLSelectElement>('select[data-autosubmit]').forEach((select) => {
+    select.addEventListener('change', () => autoSubmit(select));
+  });
+</script>

@@ -1,0 +1,205 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import LabelChip from '../../components/LabelChip.astro';
+import EmptyState from '../../components/EmptyState.astro';
+import { formatDate, pluralise } from '../../lib/format';
+import { deleteRelease, listReleases, readRelease } from '../../lib/releaseFiles';
+import { isSameOrigin, readRequestBody } from '../../lib/http';
+import { sortNewestFirst, summarisePackages } from '../../lib/query';
+import { readSession } from '../../lib/session';
+import type { ReleaseRecord } from '../../lib/schema';
+
+export const prerender = false;
+
+// The middleware already refused unauthenticated requests; read the session again so
+// the dashboard never renders release data without one.
+const session = readSession(Astro.request);
+if (!session) {
+  return Astro.redirect(`/signin?next=${encodeURIComponent('/dashboard')}`, 302);
+}
+
+// The delete confirmation posts here, because HTML forms cannot send DELETE. The
+// session is already verified above; the file is removed and the maintainer lands back
+// on a list that is read straight from disk.
+if (Astro.request.method === 'POST') {
+  if (!isSameOrigin(Astro.request)) {
+    return new Response('That request did not come from Changeloom.', { status: 403 });
+  }
+
+  const payload = await readRequestBody(Astro.request);
+  const targetSlug = typeof payload.slug === 'string' ? payload.slug : '';
+  const method = typeof payload._method === 'string' ? payload._method.toUpperCase() : '';
+
+  if (method === 'DELETE' && targetSlug) {
+    try {
+      const removed = deleteRelease(targetSlug);
+      return Astro.redirect(removed ? '/dashboard?deleted=1' : '/dashboard?error=delete-failed', 303);
+    } catch (error) {
+      console.error(`Could not delete release ${targetSlug}`, error);
+      return Astro.redirect('/dashboard?error=delete-failed', 303);
+    }
+  }
+
+  return Astro.redirect('/dashboard', 303);
+}
+
+const params = Astro.url.searchParams;
+const confirmSlug = params.get('confirm') ?? '';
+const created = params.get('created') ?? '';
+const updated = params.get('updated') ?? '';
+const deleted = params.get('deleted') === '1';
+const deleteFailed = params.get('error') === 'delete-failed';
+
+let releases: ReleaseRecord[] = [];
+let loadError = '';
+try {
+  releases = sortNewestFirst(listReleases());
+} catch (error) {
+  console.error('The dashboard could not read the release corpus', error);
+  loadError = 'The release corpus could not be read. A release file may not match the schema.';
+}
+
+const packages = summarisePackages(releases);
+const pendingDelete = confirmSlug ? readRelease(confirmSlug) : null;
+const breakingCount = releases.filter((release) => release.labels.includes('breaking')).length;
+---
+
+<BaseLayout title="Dashboard" activeNav="dashboard" description="Maintainer dashboard: publish, edit and delete releases.">
+  <span class="subbar-label" slot="subbar">Maintainer workspace</span>
+  <div class="subbar-spacer" slot="subbar"></div>
+  <a class="button button-primary button-small" href="/dashboard/releases/new" slot="subbar">
+    New release
+  </a>
+
+  <div class="page-head">
+    <div class="page-head-titles">
+      <p class="eyebrow">Dashboard</p>
+      <h1 class="page-title">Releases</h1>
+      <p class="page-subtitle">
+        Every release is one Markdown file in <code>src/content/releases</code>. Editing here
+        rewrites the frontmatter and keeps the Markdown body exactly as it is.
+      </p>
+    </div>
+    <p class="subbar-meta">
+      {pluralise(releases.length, 'release')} · {pluralise(packages.length, 'package')} · {breakingCount} breaking
+    </p>
+  </div>
+
+  {created && (
+    <div class="notice notice-info" role="status">
+      <span class="notice-glyph" aria-hidden="true">✓</span>
+      <span>
+        Release <code>{created}</code> was published. <a href={`/releases/${created}`}>View it</a>.
+      </span>
+    </div>
+  )}
+  {updated && (
+    <div class="notice notice-info" role="status">
+      <span class="notice-glyph" aria-hidden="true">✓</span>
+      <span>
+        Release <code>{updated}</code> was updated. <a href={`/releases/${updated}`}>View it</a>.
+      </span>
+    </div>
+  )}
+  {deleted && (
+    <div class="notice notice-info" role="status">
+      <span class="notice-glyph" aria-hidden="true">✓</span>
+      <span>The release file was deleted. The list below is re-read from disk.</span>
+    </div>
+  )}
+  {deleteFailed && (
+    <div class="notice notice-error" role="alert">
+      <span class="notice-glyph" aria-hidden="true">!</span>
+      <span>The release could not be deleted. The file is unchanged; reload and try again.</span>
+    </div>
+  )}
+  {loadError && (
+    <div class="notice notice-error" role="alert">
+      <span class="notice-glyph" aria-hidden="true">!</span>
+      <span>{loadError}</span>
+    </div>
+  )}
+
+  {
+    pendingDelete && (
+      <div class="notice notice-warn" role="alert" aria-labelledby="confirm-delete-heading">
+        <div class="stack" style="width:100%">
+          <p id="confirm-delete-heading">
+            Delete <strong>{pendingDelete.package} {pendingDelete.version}</strong> — “{pendingDelete.title}”?
+            This removes <code>src/content/releases/{pendingDelete.slug}.md</code> and cannot be undone.
+          </p>
+          <div class="split">
+            <form class="inline-form" method="post" action="/dashboard">
+              <input type="hidden" name="_method" value="DELETE" />
+              <input type="hidden" name="slug" value={pendingDelete.slug} />
+              <button class="button button-danger button-small" type="submit">
+                Delete this release
+              </button>
+            </form>
+            <a class="button button-secondary button-small" href="/dashboard">Cancel</a>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  {
+    releases.length === 0 && !loadError ? (
+      <EmptyState
+        title="No releases yet"
+        message="Publish the first release and it appears on the public changelog immediately."
+        actionHref="/dashboard/releases/new"
+        actionLabel="Create your first release"
+      />
+    ) : (
+      <table class="table">
+        <thead>
+          <tr>
+            <th scope="col">Version</th>
+            <th scope="col">Package</th>
+            <th scope="col">Release</th>
+            <th scope="col">Date</th>
+            <th scope="col">Labels</th>
+            <th scope="col" style="text-align:right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {releases.map((release) => (
+            <tr>
+              <td class="numeric" data-label="Version">{release.version}</td>
+              <td class="mono" data-label="Package">{release.package}</td>
+              <td data-label="Release">
+                <a href={`/releases/${release.slug}`}>{release.title}</a>
+              </td>
+              <td class="row-date" data-label="Date">{formatDate(release.releaseDate)}</td>
+              <td data-label="Labels">
+                <span class="chips">
+                  {release.labels.map((label) => (
+                    <LabelChip label={label} />
+                  ))}
+                </span>
+              </td>
+              <td data-label="Actions">
+                <div class="row-actions">
+                  <a
+                    class="button button-secondary button-small"
+                    href={`/dashboard/releases/${release.slug}/edit`}
+                  >
+                    Edit
+                  </a>
+                  <a
+                    class="button button-ghost button-small"
+                    href={`/dashboard?confirm=${encodeURIComponent(release.slug)}`}
+                    aria-label={`Delete ${release.package} ${release.version}`}
+                  >
+                    Delete
+                  </a>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )
+  }
+</BaseLayout>

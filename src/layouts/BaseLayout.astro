@@ -1,0 +1,92 @@
+---
+import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/jetbrains-mono/wght.css';
+import '../styles/global.css';
+import '../styles/patterns.css';
+import { site } from '../lib/config';
+import { readSession, sessionDisplayName } from '../lib/session';
+
+interface Props {
+  title: string;
+  description?: string;
+  activeNav?: 'releases' | 'upgrade' | 'dashboard';
+  /** Optional right-hand slot content for the sub bar meta area. */
+  subbarMeta?: string;
+}
+
+const { title, description = site.description, activeNav } = Astro.props;
+const session = readSession(Astro.request);
+const navItems = [
+  { key: 'releases', href: '/', label: 'Releases' },
+  { key: 'upgrade', href: '/upgrade', label: 'Upgrade guide' },
+  { key: 'dashboard', href: '/dashboard', label: 'Dashboard' },
+] as const;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{`${title} · ${site.name} ${site.tagline}`}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div class="viewport-frame" aria-hidden="true"></div>
+    <div class="shell">
+      <a class="skip-link" href="#main">Skip to content</a>
+
+      <header class="topbar">
+        <a class="brand" href="/">
+          <span class="brand-mark">Changeloom</span>
+          <span class="brand-suffix">Release Notes Hub</span>
+        </a>
+        <nav class="topnav" aria-label="Primary">
+          {
+            navItems.map((item) => (
+              <a href={item.href} aria-current={activeNav === item.key ? 'page' : undefined}>
+                {item.label}
+              </a>
+            ))
+          }
+        </nav>
+        <div class="topbar-spacer"></div>
+        {
+          session ? (
+            <div class="identity">
+              <span class="identity-name">
+                <span class="presence-dot" aria-hidden="true" />
+                Signed in as <strong>{sessionDisplayName(session)}</strong>
+              </span>
+              <form class="inline-form" method="post" action="/api/auth/signout">
+                <button class="button button-secondary button-small" type="submit">
+                  Sign out
+                </button>
+              </form>
+            </div>
+          ) : (
+            <a class="button button-secondary button-small" href="/signin">Sign in</a>
+          )
+        }
+      </header>
+
+      <div class="subbar">
+        <slot name="subbar" />
+      </div>
+
+      <main id="main" class="canvas">
+        <slot />
+      </main>
+
+      <footer class="footer">
+        <span>{site.name} — {site.tagline}, built on Astro content collections.</span>
+        <span class="mono">
+          <a href="/upgrade">Upgrade guide</a>
+          <span aria-hidden="true"> · </span>
+          <a href="/signin">Maintainer sign in</a>
+        </span>
+      </footer>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,174 @@
+---
+import BaseLayout from '../../../../layouts/BaseLayout.astro';
+import ReleaseForm from '../../../../components/ReleaseForm.astro';
+import EmptyState from '../../../../components/EmptyState.astro';
+import { isSameOrigin, readRequestBody } from '../../../../lib/http';
+import {
+  InvalidSlugError,
+  listReleases,
+  readRelease,
+  ReleaseConflictError,
+  ReleaseNotFoundError,
+  ReleaseValidationError,
+  updateRelease,
+} from '../../../../lib/releaseFiles';
+import { releaseInputFromPayload } from '../../../../lib/releaseInput';
+import { formValuesFromPayload, type ReleaseFormValues } from '../../../../lib/releaseForm';
+import { readSession } from '../../../../lib/session';
+import { summarisePackages } from '../../../../lib/query';
+import type { FieldErrors, ReleaseRecord } from '../../../../lib/schema';
+
+export const prerender = false;
+
+const session = readSession(Astro.request);
+const slug = Astro.params.slug ?? '';
+const editPath = `/dashboard/releases/${encodeURIComponent(slug)}/edit`;
+
+if (!session) {
+  return Astro.redirect(`/signin?next=${encodeURIComponent(editPath)}`, 302);
+}
+
+function loadExisting(targetSlug: string): ReleaseRecord | null {
+  try {
+    return readRelease(targetSlug);
+  } catch (error) {
+    if (error instanceof InvalidSlugError || error instanceof ReleaseValidationError) return null;
+    throw error;
+  }
+}
+
+let existing = loadExisting(slug);
+let errors: FieldErrors = {};
+let values: ReleaseFormValues = existing
+  ? {
+      package: existing.package,
+      version: existing.version,
+      releaseDate: existing.releaseDate,
+      title: existing.title,
+      summary: existing.summary ?? '',
+      labels: existing.labels,
+      changes: existing.changes,
+      body: existing.body,
+    }
+  : {
+      package: '',
+      version: '',
+      releaseDate: '',
+      title: '',
+      summary: '',
+      labels: [],
+      changes: [],
+      body: '',
+    };
+
+if (existing && Astro.request.method === 'POST') {
+  if (!isSameOrigin(Astro.request)) {
+    return new Response('That request did not come from Changeloom.', { status: 403 });
+  }
+
+  const payload = await readRequestBody(Astro.request);
+  values = formValuesFromPayload(payload);
+  const input = releaseInputFromPayload(payload);
+
+  try {
+    const updated = updateRelease({ slug, frontmatter: input.frontmatter, body: input.body });
+    return Astro.redirect(`/dashboard?updated=${encodeURIComponent(updated.slug)}`, 303);
+  } catch (error) {
+    if (error instanceof ReleaseValidationError) {
+      errors = error.fieldErrors;
+      Astro.response.status = 400;
+    } else if (error instanceof ReleaseConflictError) {
+      errors = { version: 'Another release already uses that package and version.' };
+      Astro.response.status = 409;
+    } else if (error instanceof ReleaseNotFoundError) {
+      existing = null;
+    } else {
+      throw error;
+    }
+  }
+}
+
+if (!existing) {
+  Astro.response.status = 404;
+}
+
+let packages: string[] = [];
+try {
+  packages = summarisePackages(listReleases()).map((pkg) => pkg.name);
+} catch (error) {
+  console.error('Could not read packages for the edit form', error);
+}
+---
+
+<BaseLayout
+  title={existing ? `Edit ${existing.package} ${existing.version}` : 'Release not found'}
+  activeNav="dashboard"
+  description="Edit a release's frontmatter while its Markdown body is preserved."
+>
+  <a class="button button-ghost button-small" href="/dashboard" slot="subbar">← Dashboard</a>
+  {
+    existing && (
+      <a class="package-name" href={`/releases/${existing.slug}`} slot="subbar">
+        View {existing.package} {existing.version}
+      </a>
+    )
+  }
+  <div class="subbar-spacer" slot="subbar"></div>
+  {
+    existing && (
+      <a
+        class="button button-ghost button-small"
+        href={`/dashboard?confirm=${encodeURIComponent(existing.slug)}`}
+        slot="subbar"
+      >
+        Delete release…
+      </a>
+    )
+  }
+
+  {
+    !existing ? (
+      <EmptyState
+        level={1}
+        title="That release does not exist"
+        message={`No release file matches "${slug}". It may have been deleted or renamed.`}
+        actionHref="/dashboard"
+        actionLabel="Back to the dashboard"
+      />
+    ) : (
+      <>
+        <div class="page-head">
+          <div class="page-head-titles">
+            <p class="eyebrow">Dashboard / Edit</p>
+            <h1 class="page-title">
+              {existing.package} {existing.version}
+            </h1>
+            <p class="page-subtitle">
+              Editing frontmatter never touches the Markdown body below — it is written back
+              exactly as it is stored.
+            </p>
+          </div>
+          <p class="subbar-meta">
+            <code>src/content/releases/{existing.slug}.md</code>
+          </p>
+        </div>
+
+        {errors.version && (
+          <div class="notice notice-error" role="alert">
+            <span class="notice-glyph" aria-hidden="true">!</span>
+            <span>{errors.version}</span>
+          </div>
+        )}
+
+        <ReleaseForm
+          action={editPath}
+          mode="edit"
+          values={values}
+          errors={errors}
+          packages={packages}
+          cancelHref="/dashboard"
+        />
+      </>
+    )
+  }
+</BaseLayout>

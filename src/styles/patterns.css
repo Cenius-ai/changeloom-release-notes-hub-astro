@@ -1,0 +1,149 @@
+/* Pattern additions used by the upgrade guide, the empty states and the sub-bar
+   controls. Kept separate from global.css so the token block there stays the
+   single :root and the base sheet is never spliced. */
+
+.subbar-form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.select-compact {
+  width: auto;
+  min-width: 96px;
+  min-height: 32px;
+  font-size: 13px;
+  font-family: var(--font-heading);
+  padding: 4px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.upgrade-item {
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.upgrade-item:first-child {
+  border-top: 1px solid var(--hairline);
+}
+
+.upgrade-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-2);
+}
+
+.upgrade-head .row-title {
+  color: var(--foreground);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.upgrade-head .row-title:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.upgrade-item .change-list {
+  border-top: none;
+  margin-left: var(--space-1);
+}
+
+.brand {
+  min-height: 32px;
+}
+
+.table td a {
+  display: inline-block;
+  min-height: 24px;
+  line-height: 24px;
+}
+
+.footer a {
+  display: inline-block;
+  min-height: 24px;
+  line-height: 24px;
+}
+
+.subbar .package-name {
+  display: inline-block;
+  min-height: 24px;
+  line-height: 24px;
+}
+
+.empty-state h1 {
+  font-size: 18px;
+  margin-bottom: var(--space-2);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 760px) {
+  .subbar-form {
+    width: 100%;
+  }
+
+  .subbar-form .select-compact {
+    flex: 1 1 120px;
+  }
+
+  /* Touch sizing: every control reaches the 44px target on a phone. */
+  .button,
+  .button-small {
+    min-height: 44px;
+    padding: 0 var(--space-4);
+  }
+
+  .button-ghost {
+    padding: 0 var(--space-3);
+  }
+
+  .topnav a {
+    min-height: 44px;
+    padding: 0 var(--space-3);
+  }
+
+  .chip-toggle {
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+
+  .select,
+  .select-compact,
+  .input {
+    min-height: 44px;
+  }
+
+  .checkbox {
+    min-height: 44px;
+  }
+
+  .upgrade-head .row-title {
+    min-height: 32px;
+  }
+
+  /* Text links become full-size touch targets on a phone. */
+  .brand,
+  .table td a,
+  .footer a,
+  .subbar .package-name,
+  .subbar-meta {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

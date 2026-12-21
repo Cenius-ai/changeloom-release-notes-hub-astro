@@ -1,0 +1,174 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import LabelChip from '../../components/LabelChip.astro';
+import EmptyState from '../../components/EmptyState.astro';
+import { formatDate, formatRelative, pluralise } from '../../lib/format';
+import {
+  findPackage,
+  sortNewestFirst,
+  summarisePackages,
+  type ReleaseLike,
+} from '../../lib/query';
+import { defaultVersionRange } from '../../lib/upgrade';
+import { loadReleases } from '../../lib/releases';
+
+export const prerender = false;
+
+const requested = decodeURIComponent(Astro.params.package ?? '');
+
+let releases: ReleaseLike[] = [];
+let loadError = '';
+try {
+  releases = await loadReleases();
+} catch (error) {
+  console.error('The releases collection could not be read', error);
+  loadError = 'The release corpus could not be loaded.';
+}
+
+const packages = summarisePackages(releases);
+const summary = findPackage(releases, requested);
+const versions = summary ? sortNewestFirst(releases.filter((row) => row.package === requested)) : [];
+const range = summary ? defaultVersionRange(releases, requested) : { from: '', to: '' };
+
+if (!summary) {
+  Astro.response.status = 404;
+}
+---
+
+<BaseLayout
+  title={summary ? `${summary.name} timeline` : 'Package not found'}
+  activeNav="releases"
+  description={summary ? `Every release of ${summary.name}, newest first.` : 'Unknown package.'}
+>
+  <span class="subbar-label" slot="subbar">Packages</span>
+  <nav class="package-links" slot="subbar" aria-label="Package timelines">
+    {
+      packages.map((pkg) => (
+        <a
+          class="chip chip-toggle"
+          href={`/packages/${pkg.name}`}
+          aria-pressed={pkg.name === requested ? 'true' : 'false'}
+        >
+          {pkg.name}
+          <span class="chip-count">{pkg.releaseCount}</span>
+        </a>
+      ))
+    }
+  </nav>
+  <div class="subbar-spacer" slot="subbar"></div>
+  {
+    summary && (
+      <a
+        class="button button-secondary button-small"
+        href={`/upgrade?package=${encodeURIComponent(summary.name)}&from=${range.from}&to=${range.to}`}
+        slot="subbar"
+      >
+        Upgrade guide {range.from} → {range.to}
+      </a>
+    )
+  }
+
+  {loadError && (
+    <div class="notice notice-error" role="alert">
+      <span class="notice-glyph" aria-hidden="true">!</span>
+      <span>{loadError} <a href="/packages">Try the release list</a>.</span>
+    </div>
+  )}
+
+  {
+    !summary ? (
+      <EmptyState
+        level={1}
+        title={`No package named "${requested}"`}
+        message={
+          packages.length > 0
+            ? `The corpus contains ${pluralise(packages.length, 'package')}: ${packages.map((pkg) => pkg.name).join(', ')}.`
+            : 'The release corpus is empty, so there are no package timelines yet.'
+        }
+        actionHref="/"
+        actionLabel="Browse all releases"
+        secondaryHref={packages[0] ? `/packages/${packages[0].name}` : '/dashboard'}
+        secondaryLabel={packages[0] ? `Open ${packages[0].name} timeline` : 'Open the dashboard'}
+      />
+    ) : (
+      <>
+        <div class="page-head">
+          <div class="page-head-titles">
+            <p class="eyebrow">Package timeline</p>
+            <h1 class="page-title">{summary.name}</h1>
+            <p class="page-subtitle">
+              {pluralise(summary.releaseCount, 'release')} published, newest first. Each row opens
+              the full release notes.
+            </p>
+          </div>
+        </div>
+
+        <div class="stats">
+          <div class="stat">
+            <p class="stat-label">Latest version</p>
+            <p class="stat-value">{summary.latestVersion}</p>
+            <p class="stat-hint">released {formatRelative(summary.latestDate)}</p>
+          </div>
+          <div class="stat">
+            <p class="stat-label">Releases</p>
+            <p class="stat-value">{summary.releaseCount}</p>
+            <p class="stat-hint">from {summary.oldestVersion} to {summary.latestVersion}</p>
+          </div>
+          <div class="stat">
+            <p class="stat-label">Breaking releases</p>
+            <p class="stat-value">{summary.labelCounts.breaking}</p>
+            <p class="stat-hint">labelled breaking</p>
+          </div>
+          <div class="stat">
+            <p class="stat-label">Features / fixes</p>
+            <p class="stat-value">
+              {summary.labelCounts.feature} / {summary.labelCounts.fix}
+            </p>
+            <p class="stat-hint">labelled releases</p>
+          </div>
+        </div>
+
+        {versions.length === 0 ? (
+          <EmptyState
+            title="No releases for this package yet"
+            message="This package has no release files. Browse the whole corpus or publish a release from the dashboard."
+            actionHref="/"
+            actionLabel="Browse all releases"
+            secondaryHref="/dashboard"
+            secondaryLabel="Open the dashboard"
+          />
+        ) : (
+          <>
+            <div class="rows-head" aria-hidden="true">
+              <span>Version</span>
+              <span>Package</span>
+              <span>Release</span>
+              <span>Date</span>
+              <span>Labels</span>
+            </div>
+            <ol class="rows">
+              {versions.map((release) => (
+                <li class="row-item">
+                  <a class="release-row" href={`/releases/${release.slug}`}>
+                    <span class="col-version version">{release.version}</span>
+                    <span class="col-package package-name">{release.package}</span>
+                    <span class="col-title row-title">
+                      {release.title}
+                      {release.summary && <small>{release.summary}</small>}
+                    </span>
+                    <span class="col-date row-date">{formatDate(release.releaseDate)}</span>
+                    <span class="col-chips chips">
+                      {release.labels.map((label) => (
+                        <LabelChip label={label} />
+                      ))}
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </>
+    )
+  }
+</BaseLayout>

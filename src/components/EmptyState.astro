@@ -1,0 +1,36 @@
+---
+interface Props {
+  title: string;
+  /** Heading level: 1 when the empty state is the page's only heading. */
+  level?: 1 | 2;
+  message: string;
+  actionHref?: string;
+  actionLabel?: string;
+  secondaryHref?: string;
+  secondaryLabel?: string;
+}
+
+const { title, message, actionHref, actionLabel, secondaryHref, secondaryLabel, level = 2 } = Astro.props;
+const Heading = level === 1 ? 'h1' : 'h2';
+---
+
+<div class="empty-state">
+  <Heading>{title}</Heading>
+  <p>{message}</p>
+  {
+    (actionHref && actionLabel) || (secondaryHref && secondaryLabel) ? (
+      <div class="split" style="justify-content:center; gap: 12px">
+        {actionHref && actionLabel && (
+          <a class="button button-primary" href={actionHref}>
+            {actionLabel}
+          </a>
+        )}
+        {secondaryHref && secondaryLabel && (
+          <a class="button button-secondary" href={secondaryHref}>
+            {secondaryLabel}
+          </a>
+        )}
+      </div>
+    ) : null
+  }
+</div>

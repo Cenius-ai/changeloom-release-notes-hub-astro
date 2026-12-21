@@ -1,0 +1,44 @@
+---
+import { LABEL_DESCRIPTION, LABEL_TEXT, LABELS, type Label } from '../lib/schema';
+import { labelsQuery, toggleLabel } from '../lib/query';
+
+interface Props {
+  active: Label[];
+  counts: Record<Label, number>;
+}
+
+const { active, counts } = Astro.props;
+
+function hrefFor(next: Label[]): string {
+  const query = labelsQuery(next);
+  return query ? `/?${query}` : '/';
+}
+---
+
+<span class="subbar-label" id="filter-label">Filter by label</span>
+<div class="chips" role="group" aria-labelledby="filter-label">
+  {
+    LABELS.map((label) => {
+      const pressed = active.includes(label);
+      return (
+        <a
+          class="chip chip-toggle"
+          data-label={label}
+          href={hrefFor(toggleLabel(active, label))}
+          aria-pressed={pressed ? 'true' : 'false'}
+          title={LABEL_DESCRIPTION[label]}
+        >
+          {LABEL_TEXT[label]}
+          <span class="chip-count">{counts[label]}</span>
+        </a>
+      );
+    })
+  }
+</div>
+{
+  active.length > 0 && (
+    <a class="button button-ghost button-small" href="/">
+      Clear filters
+    </a>
+  )
+}

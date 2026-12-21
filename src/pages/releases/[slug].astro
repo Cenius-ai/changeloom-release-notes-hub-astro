@@ -1,0 +1,148 @@
+---
+import { getCollection, render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import LabelChip from '../../components/LabelChip.astro';
+import EmptyState from '../../components/EmptyState.astro';
+import { formatDate, formatRelative, pluralise } from '../../lib/format';
+import { loadReleases } from '../../lib/releases';
+import { defaultVersionRange } from '../../lib/upgrade';
+import { renderReleaseMarkdown } from '../../../config/markdown.mjs';
+
+export const prerender = false;
+
+const slug = Astro.params.slug ?? '';
+const releases = await loadReleases();
+const release = releases.find((row) => row.slug === slug);
+
+// The content collection is the normal render path. A release file the dashboard
+// wrote moments ago may not be in the content store yet; for that case the body is
+// rendered from disk through the identical sanitized pipeline.
+let ContentComponent: Awaited<ReturnType<typeof render>>['Content'] | null = null;
+let fallbackHtml = '';
+
+if (release) {
+  const entries = await getCollection('releases');
+  const entry = entries.find((item) => item.id === slug);
+  if (entry) {
+    ContentComponent = (await render(entry)).Content;
+  } else {
+    fallbackHtml = await renderReleaseMarkdown(release.body);
+  }
+}
+
+if (!release) {
+  Astro.response.status = 404;
+}
+
+const packageReleases = release
+  ? releases.filter((row) => row.package === release.package)
+  : [];
+const versionRange = release
+  ? defaultVersionRange(packageReleases, release.package)
+  : { from: '', to: '' };
+---
+
+<BaseLayout
+  title={release ? `${release.package} ${release.version}` : 'Release not found'}
+  activeNav="releases"
+  description={release?.summary ?? 'Release notes from the Changeloom corpus.'}
+>
+  <a class="button button-ghost button-small" href="/" slot="subbar">← All releases</a>
+  <div class="subbar-spacer" slot="subbar"></div>
+  {/* Each sub-bar item is its own top-level child: Astro does not forward `slot`
+      attributes from inside a fragment. */}
+  {release && <a class="package-name" href={`/packages/${release.package}`} slot="subbar">{release.package}</a>}
+  {
+    release && (
+      <a
+        class="button button-secondary button-small"
+        href={`/upgrade?package=${encodeURIComponent(release.package)}&from=${versionRange.from}&to=${versionRange.to}`}
+        slot="subbar"
+      >
+        Upgrade guide for {release.package}
+      </a>
+    )
+  }
+
+  {
+    !release ? (
+      <EmptyState
+        level={1}
+        title="That release does not exist"
+        message={`No release is stored under "${slug}". It may have been renamed or removed.`}
+        actionHref="/"
+        actionLabel="Back to all releases"
+      />
+    ) : (
+      <>
+        <div class="detail-head">
+          <div class="page-head-titles">
+            <p class="eyebrow">
+              {release.package} · {formatDate(release.releaseDate)} ({formatRelative(release.releaseDate)})
+            </p>
+            <p class="detail-version">v{release.version}</p>
+            <h1 class="detail-title">{release.title}</h1>
+            {release.summary && <p class="detail-summary">{release.summary}</p>}
+            <div class="chips" style="margin-top: 12px">
+              {release.labels.map((label) => (
+                <LabelChip label={label} />
+              ))}
+            </div>
+          </div>
+          <div class="stat" style="min-width: 160px">
+            <p class="stat-label">Changes</p>
+            <p class="stat-value">{release.changes.length}</p>
+            <p class="stat-hint">
+              {release.changes.filter((change) => change.type === 'breaking').length} breaking
+            </p>
+          </div>
+        </div>
+
+        <section class="section" aria-labelledby="changes-heading">
+          <h2 class="section-title" id="changes-heading">
+            Changes
+            <span class="count">{pluralise(release.changes.length, 'entry', 'entries')}</span>
+          </h2>
+          {release.changes.length === 0 ? (
+            <p class="muted">
+              No individual changes were listed for this release — the full notes are below.
+            </p>
+          ) : (
+            <ul class="change-list">
+              {release.changes.map((change) => (
+                <li class="change-item">
+                  <span class="change-type">
+                    <LabelChip label={change.type} />
+                  </span>
+                  <span class="change-body">{change.description}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section class="section" aria-labelledby="notes-heading">
+          <h2 class="section-title" id="notes-heading">
+            Release notes
+          </h2>
+          <article class="prose">
+            {ContentComponent ? <ContentComponent /> : <Fragment set:html={fallbackHtml} />}
+          </article>
+        </section>
+
+        <hr class="divider" />
+        <div class="split">
+          <a class="button button-secondary button-small" href={`/packages/${release.package}`}>
+            All {release.package} versions
+          </a>
+          <a
+            class="button button-secondary button-small"
+            href={`/upgrade?package=${encodeURIComponent(release.package)}&from=${versionRange.from}&to=${versionRange.to}`}
+          >
+            What breaks between {versionRange.from} and {versionRange.to}?
+          </a>
+        </div>
+      </>
+    )
+  }
+</BaseLayout>

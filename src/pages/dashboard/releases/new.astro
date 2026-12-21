@@ -1,0 +1,101 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import ReleaseForm from '../../../components/ReleaseForm.astro';
+import { isSameOrigin, readRequestBody } from '../../../lib/http';
+import {
+  createRelease,
+  listReleases,
+  ReleaseConflictError,
+  ReleaseValidationError,
+} from '../../../lib/releaseFiles';
+import { releaseInputFromPayload } from '../../../lib/releaseInput';
+import {
+  emptyReleaseFormValues,
+  formValuesFromPayload,
+  type ReleaseFormValues,
+} from '../../../lib/releaseForm';
+import { readSession } from '../../../lib/session';
+import { summarisePackages } from '../../../lib/query';
+import type { FieldErrors } from '../../../lib/schema';
+
+export const prerender = false;
+
+const session = readSession(Astro.request);
+if (!session) {
+  return Astro.redirect('/signin?next=%2Fdashboard%2Freleases%2Fnew', 302);
+}
+
+let values: ReleaseFormValues = emptyReleaseFormValues();
+let errors: FieldErrors = {};
+
+if (Astro.request.method === 'POST') {
+  if (!isSameOrigin(Astro.request)) {
+    return new Response('That request did not come from Changeloom.', { status: 403 });
+  }
+
+  const payload = await readRequestBody(Astro.request);
+  values = formValuesFromPayload(payload);
+
+  try {
+    const created = createRelease({
+      frontmatter: releaseInputFromPayload(payload).frontmatter,
+      body: releaseInputFromPayload(payload).body,
+    });
+    return Astro.redirect(`/dashboard?created=${encodeURIComponent(created.slug)}`, 303);
+  } catch (error) {
+    if (error instanceof ReleaseValidationError) {
+      errors = error.fieldErrors;
+      Astro.response.status = 400;
+    } else if (error instanceof ReleaseConflictError) {
+      errors = {
+        version: 'A release with that package and version already exists. Edit it instead.',
+      };
+      Astro.response.status = 409;
+    } else {
+      throw error;
+    }
+  }
+}
+
+let packages: string[] = [];
+try {
+  packages = summarisePackages(listReleases()).map((pkg) => pkg.name);
+} catch (error) {
+  console.error('Could not read packages for the new release form', error);
+}
+---
+
+<BaseLayout title="New release" activeNav="dashboard" description="Publish a new release to the Changeloom corpus.">
+  <a class="button button-ghost button-small" href="/dashboard" slot="subbar">← Dashboard</a>
+  <div class="subbar-spacer" slot="subbar"></div>
+  <span class="subbar-meta" slot="subbar">New release</span>
+
+  <div class="page-head">
+    <div class="page-head-titles">
+      <p class="eyebrow">Dashboard / New</p>
+      <h1 class="page-title">Publish a release</h1>
+      <p class="page-subtitle">
+        Writes one Markdown file to <code>src/content/releases</code>. The release appears on the
+        public changelog as soon as it is saved.
+      </p>
+    </div>
+  </div>
+
+  {
+    errors.version && (
+      <div class="notice notice-error" role="alert">
+        <span class="notice-glyph" aria-hidden="true">!</span>
+        <span>{errors.version}</span>
+      </div>
+    )
+  }
+
+  <ReleaseForm
+    action="/dashboard/releases/new"
+    mode="create"
+    values={values}
+    errors={errors}
+    packages={packages}
+    cancelHref="/dashboard"
+  />
+</BaseLayout>

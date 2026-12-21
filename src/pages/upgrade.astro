@@ -1,0 +1,222 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import VersionSelectors from '../components/VersionSelectors.astro';
+import EmptyState from '../components/EmptyState.astro';
+import { formatDate, pluralise } from '../lib/format';
+import {
+  compareSemver,
+  packageVersionsDescending,
+  summarisePackages,
+  type ReleaseLike,
+} from '../lib/query';
+import { buildUpgradeGuide, defaultVersionRange, type UpgradeGuide } from '../lib/upgrade';
+import { loadReleases } from '../lib/releases';
+
+export const prerender = false;
+
+const params = Astro.url.searchParams;
+const requestedPackage = params.get('package')?.trim() ?? '';
+const requestedFrom = params.get('from')?.trim() ?? '';
+const requestedTo = params.get('to')?.trim() ?? '';
+
+let releases: ReleaseLike[] = [];
+let loadError = '';
+try {
+  releases = await loadReleases();
+} catch (error) {
+  console.error('The releases collection could not be read', error);
+  loadError = 'The release corpus could not be loaded.';
+}
+
+const packages = summarisePackages(releases);
+const selected = packages.find((pkg) => pkg.name === requestedPackage) ?? packages[0];
+const versions = selected ? packageVersionsDescending(releases, selected.name) : [];
+const defaults = selected ? defaultVersionRange(releases, selected.name) : { from: '', to: '' };
+
+let from = requestedFrom || defaults.from;
+let to = requestedTo || defaults.to;
+let guide: UpgradeGuide | null = null;
+let selectionError = '';
+
+if (selected) {
+  const unknown = [requestedFrom, requestedTo].filter(
+    (version) => version.length > 0 && !versions.includes(version),
+  );
+  if (unknown.length > 0) {
+    selectionError = `"${unknown[0]}" is not a release of ${selected.name}. Valid versions: ${versions.join(', ')}.`;
+    from = defaults.from;
+    to = defaults.to;
+  } else {
+    guide = buildUpgradeGuide(
+      releases.filter((release) => release.package === selected.name),
+      selected.name,
+      from,
+      to,
+    );
+  }
+}
+
+if (guide) {
+  from = guide.from;
+  to = guide.to;
+}
+
+const rangeLabel = guide ? `${guide.from} → ${guide.to}` : `${from} → ${to}`;
+const versionOrder = guide ? [...guide.releases].sort((a, b) => compareSemver(a.version, b.version)) : [];
+---
+
+<BaseLayout
+  title="Upgrade guide"
+  activeNav="upgrade"
+  description="Every breaking change between two versions of a Changeloom package, in version order."
+>
+  {
+    selected ? (
+      <VersionSelectors
+        slot="subbar"
+        packages={packages}
+        selectedPackage={selected.name}
+        versions={versions}
+        from={from}
+        to={to}
+      />
+    ) : (
+      <span class="subbar-label" slot="subbar">Upgrade guide</span>
+    )
+  }
+  <div class="subbar-spacer" slot="subbar"></div>
+  {
+    selected && (
+      <a class="button button-ghost button-small" href={`/packages/${selected.name}`} slot="subbar">
+        {selected.name} timeline
+      </a>
+    )
+  }
+
+  <div class="page-head">
+    <div class="page-head-titles">
+      <p class="eyebrow">Upgrade path</p>
+      <h1 class="page-title">Upgrade guide</h1>
+      <p class="page-subtitle">
+        Pick a package and two versions to see every breaking change published after the
+        lower version, up to and including the upper one. The whole selection lives in the URL,
+        so you can paste this page into a pull request.
+      </p>
+    </div>
+    {selected && <p class="subbar-meta mono">{selected.name} · {rangeLabel}</p>}
+  </div>
+
+  {loadError && (
+    <div class="notice notice-error" role="alert">
+      <span class="notice-glyph" aria-hidden="true">!</span>
+      <span>{loadError} <a href="/">Browse the release list</a> instead.</span>
+    </div>
+  )}
+
+  {
+    !selected && !loadError && (
+      <EmptyState
+        title="No packages to compare"
+        message="The release corpus is empty, so there is no range to build a guide from."
+        actionHref="/"
+        actionLabel="Browse releases"
+        secondaryHref="/dashboard"
+        secondaryLabel="Open the dashboard"
+      />
+    )
+  }
+
+  {selectionError && (
+    <div class="notice notice-error" role="alert">
+      <span class="notice-glyph" aria-hidden="true">!</span>
+      <span>
+        {selectionError} <a href={`/upgrade?package=${encodeURIComponent(selected?.name ?? '')}`}>Show the full range</a>.
+      </span>
+    </div>
+  )}
+
+  {guide?.swapped && (
+    <div class="notice notice-warn" role="status">
+      <span class="notice-glyph" aria-hidden="true">⇄</span>
+      <span>
+        The "from" version ({to}) is newer than the "to" version ({from}), so the two were
+        swapped. Showing breaking changes from {guide.from} to {guide.to}.
+      </span>
+    </div>
+  )}
+
+  {
+    guide && !selectionError && (
+      <>
+        <div class="stats">
+          <div class="stat">
+            <p class="stat-label">Breaking changes</p>
+            <p class="stat-value">{guide.changeCount}</p>
+            <p class="stat-hint">between {guide.from} and {guide.to}</p>
+          </div>
+          <div class="stat">
+            <p class="stat-label">Breaking releases</p>
+            <p class="stat-value">{guide.releases.length}</p>
+            <p class="stat-hint">of {pluralise(guide.scannedVersions, 'release')} in range</p>
+          </div>
+          <div class="stat">
+            <p class="stat-label">Package</p>
+            <p class="stat-value" style="font-size: 15px">{guide.packageName}</p>
+            <p class="stat-hint">scoped to this package only</p>
+          </div>
+        </div>
+
+        {versionOrder.length === 0 ? (
+          <div class="empty-state">
+            <h2>No breaking changes between these versions</h2>
+            <p>
+              {pluralise(guide.scannedVersions, 'release')} in the range {guide.from} → {guide.to} and
+              none of them carry a breaking change. Your upgrade should be a drop-in.
+            </p>
+            <div class="split" style="justify-content:center; gap: 12px">
+              <a class="button button-secondary" href={`/packages/${guide.packageName}`}>
+                See all {guide.packageName} releases
+              </a>
+              <a
+                class="button button-secondary"
+                href={`/upgrade?package=${encodeURIComponent(guide.packageName)}`}
+              >
+                Widen the range
+              </a>
+            </div>
+          </div>
+        ) : (
+          <ol class="rows" style="list-style:none;margin:0;padding:0">
+            {versionOrder.map((release) => (
+              <li class="upgrade-item">
+                <div class="upgrade-head">
+                  <span class="version">{release.version}</span>
+                  <span class="row-date">{formatDate(release.releaseDate)}</span>
+                  <a class="row-title" href={`/releases/${release.slug}`}>
+                    {release.title}
+                  </a>
+                </div>
+                <ul class="change-list">
+                  {release.breakingChanges.map((change) => (
+                    <li class="change-item">
+                      <span class="change-type">
+                        <span class="chip chip-breaking">Breaking</span>
+                      </span>
+                      <span class="change-body">{change}</span>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        <hr class="divider" />
+        <p class="muted" style="font-size:13px">
+          Only breaking changes are listed. Open a release to read its full notes, including
+          features and fixes.
+        </p>
+      </>
+    )
+  }
+</BaseLayout>

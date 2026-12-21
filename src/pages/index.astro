@@ -1,0 +1,138 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import LabelChip from '../components/LabelChip.astro';
+import LabelFilters from '../components/LabelFilters.astro';
+import EmptyState from '../components/EmptyState.astro';
+import { formatDate, formatRelative, pluralise } from '../lib/format';
+import {
+  countLabels,
+  filterByLabels,
+  parseLabelQuery,
+  summarisePackages,
+} from '../lib/query';
+import type { ReleaseLike } from '../lib/query';
+import { loadReleases } from '../lib/releases';
+
+export const prerender = false;
+
+const activeLabels = parseLabelQuery(Astro.url.searchParams.getAll('labels'));
+
+let releases: ReleaseLike[] = [];
+let loadError = '';
+try {
+  releases = await loadReleases();
+} catch (error) {
+  console.error('The releases collection could not be read', error);
+  loadError = 'The release corpus could not be loaded. A release file may not match the schema.';
+}
+
+const counts = countLabels(releases);
+const visible = filterByLabels(releases, activeLabels);
+const packages = summarisePackages(releases);
+const newest = releases[0];
+---
+
+<BaseLayout title="Releases" activeNav="releases" description="Every Changeloom release, newest first, filterable by breaking, feature and fix labels.">
+  <LabelFilters slot="subbar" active={activeLabels} counts={counts} />
+  <div class="subbar-spacer" slot="subbar"></div>
+  <nav class="package-links" slot="subbar" aria-label="Package timelines">
+    <span class="subbar-label">Timelines</span>
+    {
+      packages.map((pkg) => (
+        <a class="package-name" href={`/packages/${pkg.name}`}>
+          {pkg.name}
+        </a>
+      ))
+    }
+  </nav>
+  <span class="subbar-meta" slot="subbar">
+    {activeLabels.length > 0
+      ? `${visible.length} of ${releases.length} releases`
+      : pluralise(releases.length, 'release')}
+  </span>
+
+  <div class="page-head">
+    <div class="page-head-titles">
+      <p class="eyebrow">Changelog</p>
+      <h1 class="page-title">Releases</h1>
+      <p class="page-subtitle">
+        Every published release, newest first. Filter by label to see only breaking changes,
+        features or fixes — the filters live in the URL, so a filtered view is shareable.
+      </p>
+    </div>
+    {newest && (
+      <p class="subbar-meta">
+        Latest {newest.version} · {formatRelative(newest.releaseDate)}
+      </p>
+    )}
+  </div>
+
+  {loadError && (
+    <div class="notice notice-error" role="alert">
+      <span class="notice-glyph" aria-hidden="true">!</span>
+      <span>{loadError} <a href="/">Reload the release list</a>.</span>
+    </div>
+  )}
+
+  {
+    !loadError && visible.length === 0 && releases.length > 0 && (
+      <EmptyState
+        title="No releases match these filters"
+        message={
+          activeLabels.length > 1
+            ? `No release is labelled ${activeLabels.join(' and ')} at the same time. Clear the filters to see all ${releases.length} releases.`
+            : `No release carries the ${activeLabels[0]} label yet. Clear the filters to see all ${releases.length} releases.`
+        }
+        actionHref="/"
+        actionLabel="Clear filters"
+      />
+    )
+  }
+
+  {
+    !loadError && releases.length === 0 && (
+      <EmptyState
+        title="The release corpus is empty"
+        message="Publish the first release from the maintainer dashboard, or restore the committed seed files under src/content/releases."
+        actionHref="/dashboard"
+        actionLabel="Open the dashboard"
+        secondaryHref="/signin"
+        secondaryLabel="Sign in"
+      />
+    )
+  }
+
+  {
+    !loadError && visible.length > 0 && (
+      <>
+        <div class="rows-head" aria-hidden="true">
+          <span>Version</span>
+          <span>Package</span>
+          <span>Release</span>
+          <span>Date</span>
+          <span>Labels</span>
+        </div>
+        <ol class="rows">
+          {visible.map((release) => (
+            <li class="row-item">
+              <a class="release-row" href={`/releases/${release.slug}`}>
+                <span class="col-version version">{release.version}</span>
+                <span class="col-package package-name">{release.package}</span>
+                <span class="col-title row-title">
+                  {release.title}
+                  {release.summary && <small>{release.summary}</small>}
+                </span>
+                <span class="col-date row-date">{formatDate(release.releaseDate)}</span>
+                <span class="col-chips chips">
+                  {release.labels.map((label) => (
+                    <LabelChip label={label} />
+                  ))}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ol>
+      </>
+    )
+  }
+</BaseLayout>

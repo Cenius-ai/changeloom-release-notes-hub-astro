@@ -1,0 +1,15 @@
+---
+import { LABEL_TEXT, type Label } from '../lib/schema';
+
+interface Props {
+  label: Label;
+  count?: number;
+}
+
+const { label, count } = Astro.props;
+---
+
+<span class={`chip chip-${label}`}>
+  {LABEL_TEXT[label]}
+  {count !== undefined && <span class="chip-count">{count}</span>}
+</span>

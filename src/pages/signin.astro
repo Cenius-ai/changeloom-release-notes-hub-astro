@@ -1,0 +1,239 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { demoCredential, demoCredentialVisible, maintainer } from '../lib/config';
+import { readSession, sessionDisplayName } from '../lib/session';
+
+export const prerender = false;
+
+const params = Astro.url.searchParams;
+const errorCode = params.get('error') ?? '';
+const prefilledIdentifier = params.get('identifier') ?? '';
+const nextParam = params.get('next') ?? '';
+const nextTarget = nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/dashboard';
+const signedOut = params.get('signed-out') === '1';
+const session = readSession(Astro.request);
+
+const identifierError = errorCode === 'identifier-missing' ? 'Enter your username or email.' : '';
+const passwordError = errorCode === 'password-missing' ? 'Enter your password.' : '';
+const formError =
+  errorCode === 'invalid'
+    ? 'Those credentials do not match the maintainer account.'
+    : errorCode === 'throttled'
+      ? 'Too many sign-in attempts. Wait a few minutes, then try again.'
+      : '';
+---
+
+<BaseLayout title="Sign in" description="Maintainer sign in for the Changeloom Release Notes Hub.">
+  <span class="subbar-label" slot="subbar">Maintainer access</span>
+  <div class="subbar-spacer" slot="subbar"></div>
+  <a class="button button-ghost button-small" href="/" slot="subbar">Browse releases without signing in</a>
+
+  <div class="auth-wrap">
+    <section class="auth-card" aria-labelledby="signin-heading">
+      <p class="eyebrow">Changeloom</p>
+      <h1 class="auth-title" id="signin-heading">Maintainer sign in</h1>
+      <p class="auth-note">
+        Publishing, editing and deleting releases needs the maintainer session. Reading the
+        release notes and the upgrade guide never does.
+      </p>
+
+      {signedOut && (
+        <div class="notice notice-info" role="status">
+          <span class="notice-glyph" aria-hidden="true">·</span>
+          <span>You are signed out. The session cookie was cleared.</span>
+        </div>
+      )}
+
+      {session && (
+        <div class="notice notice-info" role="status">
+          <span class="notice-glyph" aria-hidden="true">·</span>
+          <span>
+            Already signed in as {sessionDisplayName(session)}.
+            <a href="/dashboard">Open the dashboard</a>
+          </span>
+        </div>
+      )}
+
+      {formError && (
+        <div class="notice notice-error" role="alert" id="form-error">
+          <span class="notice-glyph" aria-hidden="true">!</span>
+          <span>{formError}</span>
+        </div>
+      )}
+
+      <form class="form" id="signin-form" method="post" action="/api/auth/signin" novalidate style="margin-top: 20px">
+        <input type="hidden" name="next" value={nextTarget} />
+
+        <div class="field">
+          <label class="field-label" for="username">
+            Username or email
+            <span class="field-hint">demo: {maintainer.username} / {maintainer.email}</span>
+          </label>
+          <input
+            class="input"
+            id="username"
+            name="username"
+            type="text"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder="cenius@cenius.ai"
+            required
+            value={prefilledIdentifier}
+            aria-invalid={identifierError ? 'true' : undefined}
+            aria-describedby={identifierError ? 'username-error' : undefined}
+          />
+          {identifierError && (
+            <p class="field-error" id="username-error">
+              <span aria-hidden="true">!</span> {identifierError}
+            </p>
+          )}
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="password">Password</label>
+          <div class="password-row">
+            <input
+              class="input"
+              id="password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required
+              aria-invalid={passwordError ? 'true' : undefined}
+              aria-describedby={passwordError ? 'password-error' : undefined}
+            />
+            <button
+              class="button button-secondary"
+              type="button"
+              id="toggle-password"
+              aria-pressed="false"
+              aria-controls="password"
+            >
+              Show
+            </button>
+          </div>
+          {passwordError && (
+            <p class="field-error" id="password-error">
+              <span aria-hidden="true">!</span> {passwordError}
+            </p>
+          )}
+        </div>
+
+        <div class="form-actions" style="border-top: none; padding-top: 0">
+          <button class="button button-primary" type="submit" id="signin-submit">Sign in</button>
+          <a class="button button-ghost button-small" href="/">Back to releases</a>
+        </div>
+      </form>
+
+      {demoCredentialVisible && (
+        <div class="demo-credential">
+          <span>
+            Demo: <code>{demoCredential.email}</code> / <code>{demoCredential.password}</code>
+          </span>
+          <form class="inline-form" method="post" action="/api/auth/signin">
+            <input type="hidden" name="username" value={demoCredential.email} />
+            <input type="hidden" name="password" value={demoCredential.password} />
+            <input type="hidden" name="next" value={nextTarget} />
+            <button class="button button-secondary button-small" type="submit">
+              Sign in with the demo account
+            </button>
+          </form>
+        </div>
+      )}
+      {
+        !demoCredentialVisible && (
+          <p class="auth-note" style="margin-top: 20px">
+            This deployment uses a private maintainer password. There is no self-registration or
+            password reset — the account is configured by its operator.
+          </p>
+        )
+      }
+    </section>
+  </div>
+
+  <script>
+    const form = document.getElementById('signin-form') as HTMLFormElement | null;
+    const username = document.getElementById('username') as HTMLInputElement | null;
+    const password = document.getElementById('password') as HTMLInputElement | null;
+    const submit = document.getElementById('signin-submit') as HTMLButtonElement | null;
+    const toggle = document.getElementById('toggle-password') as HTMLButtonElement | null;
+
+    toggle?.addEventListener('click', () => {
+      if (!password) return;
+      const showing = password.type === 'text';
+      password.type = showing ? 'password' : 'text';
+      toggle.setAttribute('aria-pressed', showing ? 'false' : 'true');
+      toggle.textContent = showing ? 'Show' : 'Hide';
+    });
+
+    const setFieldError = (input: HTMLInputElement | null, message: string) => {
+      if (!input) return;
+      const field = input.closest('.field');
+      if (!field) return;
+      field.querySelector('.field-error')?.remove();
+      if (message) {
+        input.setAttribute('aria-invalid', 'true');
+        const error = document.createElement('p');
+        error.className = 'field-error';
+        error.textContent = message;
+        field.appendChild(error);
+      } else {
+        input.removeAttribute('aria-invalid');
+      }
+    };
+
+    let pending = false;
+
+    form?.addEventListener('submit', async (event) => {
+      if (pending) {
+        event.preventDefault();
+        return;
+      }
+      if (!username || !password || !submit) return;
+
+      const missingIdentifier = username.value.trim().length === 0;
+      const missingPassword = password.value.length === 0;
+      setFieldError(username, missingIdentifier ? 'Enter your username or email.' : '');
+      setFieldError(password, missingPassword ? 'Enter your password.' : '');
+
+      if (missingIdentifier || missingPassword) {
+        event.preventDefault();
+        (missingIdentifier ? username : password)?.focus();
+        return;
+      }
+
+      // Enhanced path: keep the page, show the busy state, then follow the redirect.
+      event.preventDefault();
+      pending = true;
+      submit.disabled = true;
+      submit.textContent = 'Signing in…';
+
+      try {
+        const response = await fetch(form.action, {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: new FormData(form),
+          credentials: 'same-origin',
+        });
+        const payload = (await response.json()) as { ok?: boolean; redirect?: string; error?: string };
+
+        if (response.ok && payload.ok && payload.redirect) {
+          window.location.assign(payload.redirect);
+          return;
+        }
+        if (response.status === 429) {
+          setFieldError(password, payload.error ?? 'Too many attempts. Try again shortly.');
+        } else {
+          setFieldError(password, payload.error ?? 'Those credentials do not match the maintainer account.');
+        }
+      } catch {
+        setFieldError(password, 'The sign-in request failed. Check your connection and try again.');
+      } finally {
+        pending = false;
+        submit.disabled = false;
+        submit.textContent = 'Sign in';
+      }
+    });
+  </script>
+</BaseLayout>
