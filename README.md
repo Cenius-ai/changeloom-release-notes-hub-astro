@@ -25,7 +25,7 @@ _Local clone? See [Quick start](#quick-start) below. cenius.ai is the zero-setup
 
 ## Architecture
 
-Astro project, delivered as a complete runnable codebase (88 files). Top-level layout: `config/`, `public/`, `scripts/`, `src/`, `tests/`. `install.sh` wires up dependencies and loads seed records; after it runs the app has real data to show. Step-by-step setup guide: [`INSTALL.md`](INSTALL.md).
+Astro project, delivered as a complete runnable codebase (75 files). Top-level layout: `config/`, `public/`, `scripts/`, `src/`, `tests/`. `install.sh` wires up dependencies and loads seed records; after it runs the app has real data to show. Step-by-step setup guide: [`INSTALL.md`](INSTALL.md).
 
 ## Features
 
